@@ -1,0 +1,204 @@
+{
+  "entities": {
+    "MusicClassroom": {
+      "title": "MusicClassroom",
+      "description": "음악 수업 제목, 추천 조성, 코드 힌트 및 안내 공지 설정",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "수업 제목"
+        },
+        "announcement": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "상단 수업 과제 안내 문구"
+        },
+        "recommendedKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "교사 추천 조성"
+        },
+        "hintText": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "추천 코드 진행 및 힌트 문구"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["title", "announcement", "recommendedKey", "hintText", "createdAt", "updatedAt"]
+    },
+    "TeacherSettings": {
+      "title": "TeacherSettings",
+      "description": "교사 전용 비밀번호 설정 (학생 조회 불가)",
+      "type": "object",
+      "properties": {
+        "teacherPin": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20,
+          "description": "교사 화면 진입 비밀번호"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["teacherPin", "updatedAt"]
+    },
+    "ChordProgression": {
+      "title": "ChordProgression",
+      "description": "학생·모둠의 비식별 닉네임, 선택 조성, 마디별 코드 진행 및 분위기 메모 (개인정보 비저장)",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "작성자 Firebase Auth UID"
+        },
+        "nickname": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "description": "비식별 닉네임 또는 모둠명"
+        },
+        "selectedKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "선택한 조성 (예: C Major, A Minor)"
+        },
+        "chords": {
+          "type": "array",
+          "description": "마디별 코드 진행 목록 (1~8마디)"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "submitted", "help_needed"],
+          "maxLength": 20,
+          "description": "학생 작업 상태"
+        },
+        "memo": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "코드 진행의 분위기/의도 한 줄 메모 (최대 80자)"
+        },
+        "isPresented": {
+          "type": "boolean",
+          "description": "교사 발표 체크 여부"
+        },
+        "isDemo": {
+          "type": "boolean",
+          "description": "교사용 데모 데이터 여부"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "nickname",
+        "selectedKey",
+        "chords",
+        "status",
+        "memo",
+        "isPresented",
+        "isDemo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ConnectionCheck": {
+      "title": "ConnectionCheck",
+      "description": "Firestore 연결 점검(쓰기·읽기·삭제) 임시 문서",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "message", "createdAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "교사 관리자 권한 문서",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["teacher"],
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/classrooms/{classroomId}": {
+      "schema": {
+        "$ref": "#/entities/MusicClassroom"
+      },
+      "description": "음악 수업 주제, 추천 조성 및 힌트 문구 (기본 문서 ID: music_main)"
+    },
+    "/classrooms/{classroomId}/private/{settingId}": {
+      "schema": {
+        "$ref": "#/entities/TeacherSettings"
+      },
+      "description": "교사 전용 비밀번호 설정 (교사 관리자만 접근)"
+    },
+    "/chordProgressions/{progressionId}": {
+      "schema": {
+        "$ref": "#/entities/ChordProgression"
+      },
+      "description": "학생·모둠별 실시간 음악 코드 진행 카드"
+    },
+    "/connectionChecks/{checkId}": {
+      "schema": {
+        "$ref": "#/entities/ConnectionCheck"
+      },
+      "description": "Firestore 연결 테스트용 임시 문서"
+    },
+    "/admins/{userId}": {
+      "schema": {
+        "$ref": "#/entities/AdminRecord"
+      },
+      "description": "교사 관리자 UID 등록"
+    }
+  }
+}

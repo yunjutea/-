@@ -1,0 +1,188 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. 기본 전체 거부 (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. 공통 검증 도우미 함수
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'hyj012012@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // 3. 엔티티 스키마 검증 함수
+    function isValidStatus(status) {
+      return status is string && status in ['draft', 'submitted', 'help_needed'];
+    }
+
+    function isValidClassroom(data) {
+      return data.keys().hasAll(['title', 'announcement', 'recommendedKey', 'hintText', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'announcement', 'recommendedKey', 'hintText', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 60
+        && data.announcement is string && data.announcement.size() <= 120
+        && data.recommendedKey is string && data.recommendedKey.size() >= 1 && data.recommendedKey.size() <= 24
+        && data.hintText is string && data.hintText.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeacherSettings(data) {
+      return data.keys().hasAll(['teacherPin', 'updatedAt'])
+        && data.keys().hasOnly(['teacherPin', 'updatedAt'])
+        && data.teacherPin is string && data.teacherPin.size() >= 4 && data.teacherPin.size() <= 20
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChordProgression(data) {
+      return data.keys().hasAll(['ownerId', 'nickname', 'selectedKey', 'chords', 'status', 'memo', 'isPresented', 'isDemo', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'nickname', 'selectedKey', 'chords', 'status', 'memo', 'isPresented', 'isDemo', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 20
+        && data.selectedKey is string && data.selectedKey.size() >= 1 && data.selectedKey.size() <= 24
+        && data.chords is list && data.chords.size() >= 1 && data.chords.size() <= 8
+        && data.chords[0] is map
+        && data.chords[0].keys().hasAll(['chord', 'degree', 'notes'])
+        && data.chords[0].keys().hasOnly(['chord', 'degree', 'notes'])
+        && data.chords[0].chord is string && data.chords[0].chord.size() >= 1 && data.chords[0].chord.size() <= 16
+        && data.chords[0].degree is string && data.chords[0].degree.size() <= 12
+        && data.chords[0].notes is string && data.chords[0].notes.size() <= 30
+        && isValidStatus(data.status)
+        && data.memo is string && data.memo.size() <= 80
+        && data.isPresented is bool
+        && data.isDemo is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConnectionCheck(data) {
+      return data.keys().hasAll(['ownerId', 'message', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'message', 'createdAt'])
+        && isValidId(data.ownerId)
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 80
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['role', 'createdAt'])
+        && data.keys().hasOnly(['role', 'createdAt'])
+        && data.role == 'teacher'
+        && data.createdAt is timestamp;
+    }
+
+    // 4. 컬렉션별 보안 규칙
+    match /test/connection {
+      allow get: if isVerifiedUser();
+    }
+
+    match /admins/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isBootstrappedAdmin());
+      allow create: if isBootstrappedAdmin()
+        && isValidId(userId)
+        && isValidAdminRecord(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isBootstrappedAdmin()
+        && isValidId(userId)
+        && isValidAdminRecord(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role']);
+      allow delete: if isBootstrappedAdmin() && isValidId(userId);
+    }
+
+    match /classrooms/{classroomId} {
+      allow get: if isVerifiedUser() && isValidId(classroomId);
+      allow create: if isAdmin()
+        && isValidId(classroomId)
+        && isValidClassroom(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(classroomId)
+        && isValidClassroom(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'announcement', 'recommendedKey', 'hintText', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(classroomId);
+
+      match /private/{settingId} {
+        allow get: if isAdmin() && isValidId(classroomId) && isValidId(settingId);
+        allow create: if isAdmin()
+          && isValidId(classroomId)
+          && isValidId(settingId)
+          && isValidTeacherSettings(incoming())
+          && incoming().updatedAt == request.time;
+        allow update: if isAdmin()
+          && isValidId(classroomId)
+          && isValidId(settingId)
+          && isValidTeacherSettings(incoming())
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['teacherPin', 'updatedAt']);
+        allow delete: if isAdmin() && isValidId(classroomId) && isValidId(settingId);
+      }
+    }
+
+    match /chordProgressions/{progressionId} {
+      allow get: if isVerifiedUser() && isValidId(progressionId) && (isAdmin() || existing().ownerId == request.auth.uid);
+      allow list: if isVerifiedUser() && (isAdmin() || resource.data.ownerId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(progressionId)
+        && isValidChordProgression(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && ((incoming().ownerId == request.auth.uid && incoming().isDemo == false && incoming().isPresented == false) || isAdmin());
+      allow update: if isVerifiedUser()
+        && isValidId(progressionId)
+        && isValidChordProgression(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().ownerId == request.auth.uid
+            && incoming().ownerId == existing().ownerId
+            && incoming().isDemo == existing().isDemo
+            && incoming().isPresented == existing().isPresented
+            && incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'selectedKey', 'chords', 'status', 'memo', 'updatedAt']))
+          || (isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'selectedKey', 'chords', 'status', 'memo', 'isPresented', 'isDemo', 'updatedAt']))
+        );
+      allow delete: if isVerifiedUser() && isValidId(progressionId) && (isAdmin() || existing().ownerId == request.auth.uid);
+    }
+
+    match /connectionChecks/{checkId} {
+      allow get: if isVerifiedUser() && isValidId(checkId) && (isAdmin() || existing().ownerId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(checkId)
+        && isValidConnectionCheck(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow delete: if isVerifiedUser() && isValidId(checkId) && (isAdmin() || existing().ownerId == request.auth.uid);
+    }
+  }
+}
