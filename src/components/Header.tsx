@@ -2,11 +2,11 @@ import type { User } from 'firebase/auth';
 import {
   CheckCircle2,
   AlertCircle,
-  LogIn,
   LogOut,
   GraduationCap,
   Music,
   Database,
+  ShieldCheck,
 } from 'lucide-react';
 import type { MusicClassroomData, ViewMode } from '../types';
 
@@ -18,7 +18,7 @@ interface HeaderProps {
   onOpenConnectionModal: () => void;
   user: User | null;
   authReady: boolean;
-  onSignIn: () => void;
+  onTeacherSignIn: () => void;
   onSignOut: () => void;
 }
 
@@ -35,9 +35,11 @@ export function Header({
   onOpenConnectionModal,
   user,
   authReady,
-  onSignIn,
+  onTeacherSignIn,
   onSignOut,
 }: HeaderProps) {
+  const isGoogleTeacher = Boolean(user && !user.isAnonymous);
+
   return (
     <header className="bg-white border-b border-slate-200 sticky top-0 z-30">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5">
@@ -62,7 +64,7 @@ export function Header({
             )}
           </div>
 
-          {/* 오른쪽: 화면 모드 전환, Firebase 연결 상태 및 테스트 버튼, 로그인 버튼 */}
+          {/* 오른쪽: 화면 모드 전환, Firebase 연결 상태 및 테스트 버튼 */}
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <div
               className="inline-flex items-center p-1 bg-slate-100 rounded-lg border border-slate-200"
@@ -128,26 +130,29 @@ export function Header({
               <span>연결 테스트</span>
             </button>
 
-            {authReady &&
-              (user ? (
+            {/* 학생 화면에서는 Google 로그인 버튼을 숨기고, 교사 화면에서만 선택적으로 관리자 인증 제공 */}
+            {authReady && viewMode === 'teacher' && (
+              isGoogleTeacher ? (
                 <button
                   type="button"
                   onClick={onSignOut}
                   className="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
                 >
                   <LogOut className="w-4 h-4 text-slate-500" />
-                  로그아웃
+                  교사 인증 해제
                 </button>
               ) : (
                 <button
                   type="button"
-                  onClick={onSignIn}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
+                  onClick={onTeacherSignIn}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+                  title="수업 공지 변경 및 전체 정리를 위한 선택적 교사 Google 인증"
                 >
-                  <LogIn className="w-4 h-4" />
-                  수업 참여(로그인)
+                  <ShieldCheck className="w-4 h-4 text-blue-600" />
+                  교사 관리자 인증
                 </button>
-              ))}
+              )
+            )}
           </div>
         </div>
       </div>

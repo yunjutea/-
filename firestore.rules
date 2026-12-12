@@ -20,6 +20,7 @@ service cloud.firestore {
       return resource.data;
     }
 
+    // 익명 로그인(Anonymous Auth) 및 Google 로그인 세션 모두 허용
     function isSignedIn() {
       return request.auth != null;
     }
@@ -63,8 +64,9 @@ service cloud.firestore {
     }
 
     function isValidChordProgression(data) {
-      return data.keys().hasAll(['ownerId', 'nickname', 'selectedKey', 'chords', 'status', 'memo', 'isPresented', 'isDemo', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'nickname', 'selectedKey', 'chords', 'status', 'memo', 'isPresented', 'isDemo', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['classroomId', 'ownerId', 'nickname', 'selectedKey', 'chords', 'status', 'memo', 'isPresented', 'isDemo', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['classroomId', 'ownerId', 'nickname', 'selectedKey', 'chords', 'status', 'memo', 'isPresented', 'isDemo', 'createdAt', 'updatedAt'])
+        && data.classroomId == 'music_main'
         && isValidId(data.ownerId)
         && data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 20
         && data.selectedKey is string && data.selectedKey.size() >= 1 && data.selectedKey.size() <= 24
@@ -100,11 +102,11 @@ service cloud.firestore {
 
     // 4. 컬렉션별 보안 규칙
     match /test/connection {
-      allow get: if isVerifiedUser();
+      allow get: if isSignedIn();
     }
 
     match /admins/{userId} {
-      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isBootstrappedAdmin());
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isBootstrappedAdmin());
       allow create: if isBootstrappedAdmin()
         && isValidId(userId)
         && isValidAdminRecord(incoming())
@@ -118,7 +120,7 @@ service cloud.firestore {
     }
 
     match /classrooms/{classroomId} {
-      allow get: if isVerifiedUser() && isValidId(classroomId);
+      allow get: if isSignedIn() && isValidId(classroomId);
       allow create: if isAdmin()
         && isValidId(classroomId)
         && isValidClassroom(incoming())
@@ -150,18 +152,23 @@ service cloud.firestore {
     }
 
     match /chordProgressions/{progressionId} {
-      allow get: if isVerifiedUser() && isValidId(progressionId) && (isAdmin() || existing().ownerId == request.auth.uid);
-      allow list: if isVerifiedUser() && (isAdmin() || resource.data.ownerId == request.auth.uid);
-      allow create: if isVerifiedUser()
+      allow get: if isSignedIn() && isValidId(progressionId) && (
+        progressionId == request.auth.uid ||
+        isAdmin() ||
+        (resource != null && resource.data.classroomId == 'music_main')
+      );
+      allow list: if isSignedIn() && (isAdmin() || resource.data.classroomId == 'music_main');
+      allow create: if isSignedIn()
         && isValidId(progressionId)
         && isValidChordProgression(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && ((incoming().ownerId == request.auth.uid && incoming().isDemo == false && incoming().isPresented == false) || isAdmin());
-      allow update: if isVerifiedUser()
+        && ((incoming().ownerId == request.auth.uid && incoming().isPresented == false) || isAdmin());
+      allow update: if isSignedIn()
         && isValidId(progressionId)
         && isValidChordProgression(incoming())
         && incoming().createdAt == existing().createdAt
+        && incoming().classroomId == existing().classroomId
         && incoming().updatedAt == request.time
         && (
           (existing().ownerId == request.auth.uid
@@ -172,17 +179,17 @@ service cloud.firestore {
           || (isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly(['nickname', 'selectedKey', 'chords', 'status', 'memo', 'isPresented', 'isDemo', 'updatedAt']))
         );
-      allow delete: if isVerifiedUser() && isValidId(progressionId) && (isAdmin() || existing().ownerId == request.auth.uid);
+      allow delete: if isSignedIn() && isValidId(progressionId) && (isAdmin() || existing().ownerId == request.auth.uid);
     }
 
     match /connectionChecks/{checkId} {
-      allow get: if isVerifiedUser() && isValidId(checkId) && (isAdmin() || existing().ownerId == request.auth.uid);
-      allow create: if isVerifiedUser()
+      allow get: if isSignedIn() && isValidId(checkId) && (isAdmin() || existing().ownerId == request.auth.uid);
+      allow create: if isSignedIn()
         && isValidId(checkId)
         && isValidConnectionCheck(incoming())
         && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time;
-      allow delete: if isVerifiedUser() && isValidId(checkId) && (isAdmin() || existing().ownerId == request.auth.uid);
+      allow delete: if isSignedIn() && isValidId(checkId) && (isAdmin() || existing().ownerId == request.auth.uid);
     }
   }
 }

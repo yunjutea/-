@@ -1,17 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
-  AlertTriangle,
   CheckCircle2,
   CheckSquare,
   Hand,
   KeyRound,
   Lock,
-  LogIn,
   Music,
   RefreshCw,
   Save,
   Search,
+  ShieldCheck,
   Sparkles,
   Square,
   Trash2,
@@ -28,6 +27,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -55,7 +55,7 @@ interface TeacherDashboardProps {
   classroom: MusicClassroomData;
   user: User | null;
   authReady: boolean;
-  onSignIn: () => void;
+  onTeacherSignIn: () => void;
 }
 
 /**
@@ -68,7 +68,7 @@ export function TeacherDashboard({
   classroom,
   user,
   authReady,
-  onSignIn,
+  onTeacherSignIn,
 }: TeacherDashboardProps) {
   // 교사 비밀번호 인증 상태
   const [unlocked, setUnlocked] = useState(false);
@@ -153,9 +153,9 @@ export function TeacherDashboard({
     };
   }, [authReady, user]);
 
-  // 교사 잠금 해제 및 관리자 확인 시 전체 학생 코드 진행 실시간 구독
+  // 교사 잠금 해제 시 전체 학생 코드 진행 실시간 구독 (익명 세션에서도 열람 가능)
   useEffect(() => {
-    if (!authReady || !user || !unlocked || !isAdminUser) {
+    if (!authReady || !user || !unlocked) {
       return;
     }
 
@@ -163,7 +163,11 @@ export function TeacherDashboard({
     setListError(null);
 
     const path = 'chordProgressions';
-    const q = query(collection(db, path), limit(100));
+    const q = query(
+      collection(db, path),
+      where('classroomId', '==', 'music_main'),
+      limit(100)
+    );
 
     const unsubscribe = onSnapshot(
       q,
@@ -215,7 +219,7 @@ export function TeacherDashboard({
     );
 
     return unsubscribe;
-  }, [authReady, user, unlocked, isAdminUser, retryTick]);
+  }, [authReady, user, unlocked, retryTick]);
 
   const handleUnlock = (e: React.FormEvent) => {
     e.preventDefault();
@@ -261,7 +265,11 @@ export function TeacherDashboard({
 
   // 발표 체크 표시 토글
   const handleTogglePresented = async (item: StudentProgressionData) => {
-    if (!user || !isAdminUser) return;
+    if (!user) return;
+    if (!isAdminUser) {
+      setClassroomNotice('다른 학생 카드의 발표 체크 저장은 상단 "교사 관리자 인증" 후 사용할 수 있습니다.');
+      return;
+    }
     const path = `chordProgressions/${item.id}`;
     try {
       await updateDoc(doc(db, 'chordProgressions', item.id), {
@@ -281,7 +289,11 @@ export function TeacherDashboard({
   // 수업 주제/추천 조성/코드 힌트 저장
   const handleSaveClassroom = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !isAdminUser) return;
+    if (!user) return;
+    if (!isAdminUser) {
+      setClassroomNotice('수업 주제·공지 변경은 보안을 위해 상단 "교사 관리자 인증" 후 저장할 수 있습니다.');
+      return;
+    }
 
     const cleanTitle = editTitle.trim();
     const cleanAnnouncement = editAnnouncement.trim();
@@ -334,7 +346,11 @@ export function TeacherDashboard({
   // 교사 비밀번호 변경
   const handleSaveNewPin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user || !isAdminUser) return;
+    if (!user) return;
+    if (!isAdminUser) {
+      setClassroomNotice('교사 비밀번호 변경은 상단 "교사 관리자 인증" 후 사용할 수 있습니다.');
+      return;
+    }
     const trimmed = newPin.trim();
     if (trimmed.length < MIN_TEACHER_PIN_LENGTH || trimmed.length > MAX_TEACHER_PIN_LENGTH) {
       setClassroomNotice(
@@ -365,9 +381,9 @@ export function TeacherDashboard({
     }
   };
 
-  // 수업 전 테스트용 데모 코드 진행 3건 추가
+  // 수업 전 테스트용 데모 코드 진행 3건 추가 (익명 세션에서도 본인 데모 카드 추가 가능)
   const handleAddDemoProgressions = async () => {
-    if (!user || !isAdminUser) return;
+    if (!user) return;
     setBusyCleanup(true);
     const suffix = Date.now().toString(36);
     const demos = [
@@ -419,13 +435,14 @@ export function TeacherDashboard({
       const batch = writeBatch(db);
       demos.forEach((d) => {
         batch.set(doc(db, 'chordProgressions', d.id), {
+          classroomId: 'music_main',
           ownerId: user.uid,
           nickname: d.nickname,
           selectedKey: d.selectedKey,
           chords: d.chords,
           status: d.status,
           memo: d.memo,
-          isPresented: d.isPresented,
+          isPresented: false,
           isDemo: true,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -447,10 +464,17 @@ export function TeacherDashboard({
 
   // 테스트 데이터 정리(초기화)
   const handleCleanupSubmissions = async (mode: 'demo' | 'all') => {
-    if (!user || !isAdminUser) return;
+    if (!user) return;
+    const rawTargets = mode === 'demo' ? submissions.filter((s) => s.isDemo) : submissions;
+    const targets = isAdminUser ? rawTargets : rawTargets.filter((s) => s.ownerId === user.uid);
+    if (targets.length === 0) {
+      setConfirmResetMode('none');
+      setClassroomNotice('타인이 작성한 카드를 삭제하려면 상단 "교사 관리자 인증"이 필요합니다.');
+      return;
+    }
+
     setBusyCleanup(true);
     try {
-      const targets = mode === 'demo' ? submissions.filter((s) => s.isDemo) : submissions;
       const batch = writeBatch(db);
       targets.forEach((item) => {
         batch.delete(doc(db, 'chordProgressions', item.id));
@@ -460,7 +484,7 @@ export function TeacherDashboard({
       setClassroomNotice(
         mode === 'demo'
           ? `데모 카드 ${targets.length}건을 정리했습니다.`
-          : `전체 학생 코드 진행 데이터 ${targets.length}건을 초기화했습니다.`
+          : `진행 데이터 ${targets.length}건을 초기화했습니다.`
       );
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -474,43 +498,23 @@ export function TeacherDashboard({
     }
   };
 
-  const handleDeleteSingleCard = async (id: string) => {
-    if (!user || !isAdminUser) return;
+  const handleDeleteSingleCard = async (item: StudentProgressionData) => {
+    if (!user) return;
+    if (!isAdminUser && item.ownerId !== user.uid) {
+      setClassroomNotice('다른 학생이 만든 카드를 삭제하려면 상단 "교사 관리자 인증"이 필요합니다.');
+      return;
+    }
     try {
-      await deleteDoc(doc(db, 'chordProgressions', id));
+      await deleteDoc(doc(db, 'chordProgressions', item.id));
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       if (msg.includes('Missing or insufficient permissions')) {
-        handleFirestoreError(error, OperationType.DELETE, `chordProgressions/${id}`);
+        handleFirestoreError(error, OperationType.DELETE, `chordProgressions/${item.id}`);
       } else {
         setClassroomNotice('카드 삭제 중 오류가 발생했습니다.');
       }
     }
   };
-
-  if (authReady && !user) {
-    return (
-      <div className="max-w-lg mx-auto px-4 py-12">
-        <div className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 text-center space-y-4">
-          <div className="w-11 h-11 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center mx-auto">
-            <Lock className="w-5 h-5" />
-          </div>
-          <h2 className="text-lg font-bold text-slate-900">교사 계정 로그인이 필요합니다</h2>
-          <p className="text-sm text-slate-600 leading-relaxed">
-            전체 학생의 코드 진행 조회와 수업 안내 문구 관리는 교사 계정으로 로그인한 뒤 비밀번호를 입력해야 열립니다.
-          </p>
-          <button
-            type="button"
-            onClick={onSignIn}
-            className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
-          >
-            <LogIn className="w-4 h-4" />
-            교사 Google 계정으로 로그인
-          </button>
-        </div>
-      </div>
-    );
-  }
 
   if (!unlocked) {
     return (
@@ -561,33 +565,6 @@ export function TeacherDashboard({
             교사 대시보드 열기
           </button>
         </form>
-      </div>
-    );
-  }
-
-  if (unlocked && !isAdminUser) {
-    return (
-      <div className="max-w-xl mx-auto px-4 py-12">
-        <div className="bg-white border border-amber-200 rounded-xl p-6 space-y-4">
-          <div className="flex items-center gap-2.5 text-amber-800">
-            <AlertTriangle className="w-5 h-5 shrink-0" />
-            <h2 className="text-lg font-bold text-slate-900">교사 관리자 권한 확인 필요</h2>
-          </div>
-          <p className="text-sm text-slate-600 leading-relaxed">
-            현재 로그인한 계정은 학생용 일반 계정입니다. 전체 모둠 코드 진행 조회 및 수업 설정 변경은 등록된 교사 계정(
-            <code className="font-mono-tabular text-xs bg-slate-100 px-1.5 py-0.5 rounded">
-              {BOOTSTRAPPED_ADMIN_EMAIL}
-            </code>{' '}
-            또는 Firestore <code className="font-mono-tabular text-xs bg-slate-100 px-1.5 py-0.5 rounded">admins</code> 등록 계정)에서만 허용됩니다.
-          </p>
-          <button
-            type="button"
-            onClick={() => setUnlocked(false)}
-            className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200 transition-colors whitespace-nowrap shrink-0"
-          >
-            잠금 화면으로 돌아가기
-          </button>
-        </div>
       </div>
     );
   }
@@ -716,6 +693,25 @@ export function TeacherDashboard({
             className="px-3 py-1.5 text-xs font-semibold text-rose-800 bg-white border border-rose-200 rounded-lg hover:bg-rose-100 whitespace-nowrap shrink-0"
           >
             도움 요청만 보기
+          </button>
+        </div>
+      )}
+
+      {!isAdminUser && (
+        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm text-slate-700">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
+            <span>
+              Google 로그인 없이 전체 학생 보드 열람 및 데모 테스트가 가능합니다. 공지 저장·발표 체크·타인 카드 삭제가 필요할 때만 교사 관리자 인증을 눌러 주세요.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onTeacherSignIn}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-white border border-blue-200 rounded-lg hover:bg-blue-50 whitespace-nowrap shrink-0"
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            교사 관리자 인증 (선택)
           </button>
         </div>
       )}
@@ -944,7 +940,7 @@ export function TeacherDashboard({
 
                       <button
                         type="button"
-                        onClick={() => handleDeleteSingleCard(item.id)}
+                        onClick={() => handleDeleteSingleCard(item)}
                         className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-rose-600 transition-colors whitespace-nowrap shrink-0"
                       >
                         <Trash2 className="w-3.5 h-3.5" />

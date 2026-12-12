@@ -4,7 +4,7 @@ import {
   CheckCircle2,
   Copy,
   Database,
-  LogIn,
+  RefreshCw,
   Play,
   X,
   AlertCircle,
@@ -20,7 +20,7 @@ interface ConnectionModalProps {
   isOpen: boolean;
   onClose: () => void;
   user: User | null;
-  onSignIn: () => void;
+  onRetryAnon: () => void;
   firebaseStatus: 'connected' | 'checking' | 'needs_check';
 }
 
@@ -34,7 +34,7 @@ export function ConnectionModal({
   isOpen,
   onClose,
   user,
-  onSignIn,
+  onRetryAnon,
   firebaseStatus,
 }: ConnectionModalProps) {
   const [steps, setSteps] = useState<ConnectionCheckStep[]>([
@@ -50,7 +50,7 @@ export function ConnectionModal({
 
   const handleRunTest = async () => {
     if (!user) {
-      setCheckError('쓰기·읽기·삭제 점검은 먼저 Google 계정으로 로그인한 상태에서 실행할 수 있습니다.');
+      setCheckError('익명 수업 세션이 아직 연결되지 않았습니다. Firebase 콘솔에서 익명 로그인을 활성화했는지 확인한 뒤 다시 연결해 주세요.');
       return;
     }
 
@@ -73,7 +73,7 @@ export function ConnectionModal({
       const msg = error instanceof Error ? error.message : String(error);
       setCheckError(
         msg.includes('Missing or insufficient permissions')
-          ? 'Firestore 보안 규칙 권한 오류입니다. 로그인 상태와 규칙 배포를 확인해 주세요.'
+          ? 'Firestore 보안 규칙 권한 오류입니다. 규칙 배포 상태를 확인해 주세요.'
           : 'Firestore 연결 테스트 중 오류가 발생했습니다. 네트워크나 설정값을 확인해 주세요.'
       );
       setSteps((prev) =>
@@ -148,9 +148,13 @@ export function ConnectionModal({
             </code>
           </div>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-slate-500">로그인 세션</span>
+            <span className="text-slate-500">수업 세션 상태</span>
             <span className="font-medium text-slate-800">
-              {user ? '인증 완료' : '미로그인'}
+              {user
+                ? user.isAnonymous
+                  ? '익명 세션 연결됨 (Google 로그인 불필요)'
+                  : '교사 Google 인증됨'
+                : '세션 미연결 (익명 로그인 확인 필요)'}
             </span>
           </div>
         </div>
@@ -177,11 +181,11 @@ export function ConnectionModal({
             ) : (
               <button
                 type="button"
-                onClick={onSignIn}
+                onClick={onRetryAnon}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
               >
-                <LogIn className="w-3.5 h-3.5" />
-                로그인 후 테스트
+                <RefreshCw className="w-3.5 h-3.5" />
+                세션 다시 연결
               </button>
             )}
           </div>

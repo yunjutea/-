@@ -1,14 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   onAuthStateChanged,
+  signInAnonymously,
   signInWithPopup,
   signOut,
   type User,
 } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
+import { AlertTriangle, ExternalLink, LogIn, RefreshCw } from 'lucide-react';
 import {
   auth,
   db,
+  firebaseConfigMeta,
   googleProvider,
   handleFirestoreError,
   OperationType,
@@ -26,13 +29,14 @@ import {
 
 /**
  * 실시간 음악 코드 진행 학습·공유 웹앱 루트 컴포넌트
- * - Firebase 인증 상태(authReady, user) 관리
+ * - Google 로그인 없이 바로 이용할 수 있도록 자동 익명 세션(signInAnonymously) 연결
  * - 음악 수업 안내(classrooms/music_main) 실시간 구독
  * - 학생 화면 / 교사 화면 전환 및 연결 점검 모달 제어
  */
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [anonSetupNeeded, setAnonSetupNeeded] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('student');
   const [classroom, setClassroom] = useState<MusicClassroomData>(DEFAULT_MUSIC_CLASSROOM);
   const [firebaseStatus, setFirebaseStatus] = useState<
@@ -40,8 +44,31 @@ export default function App() {
   >('checking');
   const [connectionModalOpen, setConnectionModalOpen] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const anonAttemptedRef = useRef(false);
 
-  // 1. 앱 시작 시 Firebase 연결 상태 확인 및 Auth 상태 구독
+  const connectAnonymousSession = useCallback(async () => {
+    setAuthError(null);
+    try {
+      await signInAnonymously(auth);
+      setAnonSetupNeeded(false);
+    } catch (error) {
+      const code = (error as { code?: string })?.code || '';
+      const msg = error instanceof Error ? error.message : String(error);
+      if (
+        code.includes('admin-restricted-operation') ||
+        code.includes('operation-not-allowed') ||
+        msg.includes('admin-restricted-operation') ||
+        msg.includes('operation-not-allowed')
+      ) {
+        setAnonSetupNeeded(true);
+      } else {
+        setAuthError('수업 세션 연결 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.');
+      }
+      setAuthReady(true);
+    }
+  }, []);
+
+  // 1. 앱 시작 시 Firebase 연결 상태 확인 및 자동 익명 세션 연결
   useEffect(() => {
     let active = true;
     testConnection().then((res) => {
@@ -51,17 +78,29 @@ export default function App() {
 
     const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
       if (!active) return;
-      setUser(currentUser);
-      setAuthReady(true);
+      if (currentUser) {
+        setUser(currentUser);
+        setAnonSetupNeeded(false);
+        setAuthReady(true);
+        return;
+      }
+
+      setUser(null);
+      if (!anonAttemptedRef.current) {
+        anonAttemptedRef.current = true;
+        connectAnonymousSession();
+      } else {
+        setAuthReady(true);
+      }
     });
 
     return () => {
       active = false;
       unsubscribeAuth();
     };
-  }, []);
+  }, [connectAnonymousSession]);
 
-  // 2. 로그인된 상태에서 음악 수업 안내 및 추천 조성(classrooms/music_main) 실시간 구독
+  // 2. 세션 연결 후 음악 수업 안내 및 추천 조성(classrooms/music_main) 실시간 구독
   useEffect(() => {
     if (!authReady || !user) {
       setClassroom(DEFAULT_MUSIC_CLASSROOM);
@@ -99,27 +138,29 @@ export default function App() {
     return unsubscribe;
   }, [authReady, user]);
 
-  // Google 팝업 로그인 핸들러
-  const handleSignIn = async () => {
+  // 교사용 선택적 Google 로그인 핸들러 (학생은 로그인 불필요)
+  const handleTeacherGoogleSignIn = async () => {
     setAuthError(null);
     try {
       await signInWithPopup(auth, googleProvider);
+      setAnonSetupNeeded(false);
       const res = await testConnection();
       setFirebaseStatus(res.ok && !res.offline ? 'connected' : 'needs_check');
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       if (msg.includes('popup-closed-by-user')) {
-        setAuthError('로그인 창이 닫혔습니다. 다시 시도해 주세요.');
+        setAuthError('Google 인증 창이 닫혔습니다.');
       } else {
-        setAuthError('로그인 중 문제가 발생했습니다. 팝업 차단 여부를 확인해 주세요.');
+        setAuthError('Google 인증 중 문제가 발생했습니다. 팝업 차단 여부를 확인해 주세요.');
       }
     }
   };
 
-  // 로그아웃 핸들러
-  const handleSignOut = async () => {
+  // Google 로그아웃 시 다시 익명 세션으로 복귀
+  const handleSignOutToAnonymous = async () => {
     setAuthError(null);
     try {
+      anonAttemptedRef.current = false;
       await signOut(auth);
     } catch {
       setAuthError('로그아웃 중 오류가 발생했습니다.');
@@ -136,9 +177,56 @@ export default function App() {
         onOpenConnectionModal={() => setConnectionModalOpen(true)}
         user={user}
         authReady={authReady}
-        onSignIn={handleSignIn}
-        onSignOut={handleSignOut}
+        onTeacherSignIn={handleTeacherGoogleSignIn}
+        onSignOut={handleSignOutToAnonymous}
       />
+
+      {/* Firebase 익명 인증이 콘솔에서 아직 켜지지 않은 경우 1회성 안내 */}
+      {anonSetupNeeded && !user && (
+        <div className="max-w-5xl mx-auto w-full px-4 sm:px-6 pt-5">
+          <div className="p-4 sm:p-5 rounded-xl bg-amber-50 border border-amber-200 space-y-3">
+            <div className="flex items-start gap-2.5 text-amber-900">
+              <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+              <div className="space-y-1 text-xs sm:text-sm">
+                <p className="font-bold">
+                  Google 로그인 없이 바로 사용하려면 Firebase 콘솔에서 “익명 로그인”을 켜주세요
+                </p>
+                <p className="text-amber-800 leading-relaxed">
+                  Firebase 콘솔 → <strong>Authentication</strong> → <strong>Sign-in method</strong> →{' '}
+                  <strong>익명(Anonymous)</strong> 사용 설정 후 저장하면 모든 학생이 로그인 창 없이 바로 저장할 수 있습니다.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 pl-7">
+              <a
+                href={`https://console.firebase.google.com/project/${firebaseConfigMeta.projectId}/authentication/providers`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-amber-700 rounded-lg hover:bg-amber-800 whitespace-nowrap shrink-0"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Firebase 콘솔 열기
+              </a>
+              <button
+                type="button"
+                onClick={connectAnonymousSession}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-900 bg-white border border-amber-300 rounded-lg hover:bg-amber-100 whitespace-nowrap shrink-0"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                설정을 켰습니다 (다시 연결)
+              </button>
+              <button
+                type="button"
+                onClick={handleTeacherGoogleSignIn}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap shrink-0"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                임시 Google 로그인으로 테스트
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {authError && (
         <div className="max-w-5xl mx-auto w-full px-4 sm:px-6 pt-4">
@@ -161,14 +249,14 @@ export default function App() {
             classroom={classroom}
             user={user}
             authReady={authReady}
-            onSignIn={handleSignIn}
+            anonSetupNeeded={anonSetupNeeded}
           />
         ) : (
           <TeacherDashboard
             classroom={classroom}
             user={user}
             authReady={authReady}
-            onSignIn={handleSignIn}
+            onTeacherSignIn={handleTeacherGoogleSignIn}
           />
         )}
       </main>
@@ -190,7 +278,7 @@ export default function App() {
         isOpen={connectionModalOpen}
         onClose={() => setConnectionModalOpen(false)}
         user={user}
-        onSignIn={handleSignIn}
+        onRetryAnon={connectAnonymousSession}
         firebaseStatus={firebaseStatus}
       />
     </div>

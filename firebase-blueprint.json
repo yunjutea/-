@@ -63,6 +63,13 @@
       "description": "학생·모둠의 비식별 닉네임, 선택 조성, 마디별 코드 진행 및 분위기 메모 (개인정보 비저장)",
       "type": "object",
       "properties": {
+        "classroomId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "소속 수업 ID (music_main)"
+        },
         "ownerId": {
           "type": "string",
           "minLength": 1,
@@ -116,6 +123,7 @@
         }
       },
       "required": [
+        "classroomId",
         "ownerId",
         "nickname",
         "selectedKey",

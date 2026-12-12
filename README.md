@@ -32,10 +32,11 @@
 
 ## 2. 파이어베이스 자동 설정 및 안 뜰 때 수동 연결법
 
-### A. Google AI Studio 자동 연동 (Enable Firebase Firestore)
+### A. Google AI Studio 자동 연동 및 익명 로그인(Anonymous Auth) 켜기
 1. Google AI Studio Build 환경에서 **Enable Firebase Firestore** 안내 팝업이 뜨면 약관에 동의하고 승인을 진행합니다.
-2. 연동이 완료되면 루트 경로에 `firebase-applet-config.json` 및 `firestore.rules`가 생성되며, 상단 헤더의 상태 배지가 **Firebase: 연결됨**으로 표시됩니다.
-3. 상단 헤더의 **연결 테스트** 버튼을 눌러 로그인 후 `테스트 문서 쓰기 -> 읽기 -> 삭제`가 모두 성공하는지 바로 확인할 수 있습니다.
+2. 학생과 교사가 **Google 로그인 없이 바로 접속**하려면 **Firebase Console → Authentication → Sign-in method(로그인 방법)**에서 **익명(Anonymous)** 제공업체를 **사용 설정(Enable)**으로 켜 주세요.
+3. 설정이 완료되면 루트 경로에 `firebase-applet-config.json` 및 `firestore.rules`가 생성되며, 상단 헤더의 상태 배지가 **Firebase: 연결됨**으로 표시됩니다.
+4. 상단 헤더의 **연결 테스트** 버튼을 눌러 Google 로그인 없이도 `테스트 문서 쓰기 -> 읽기 -> 삭제`가 모두 성공하는지 바로 확인할 수 있습니다.
 
 ### B. 자동 설정 창이 안 뜨거나 연결 파일이 누락된 경우 (비상 복구 가이드)
 만약 자동 연동 이후 설정값이 누락되거나 `.env` 또는 `firebase.js`(또는 `src/firebase.ts`) 연결이 정상 작동하지 않는다면, AI Studio 채팅창에 아래 문구를 그대로 입력해 즉시 복구하세요.
@@ -69,8 +70,8 @@ metadata.json에 있는 파이어베이스 설정값들을 기반으로 .env 파
 - **개인정보 비저장 원칙**:
   - 실제 학생 이름, 학번, 전화번호, 이메일, 성적 등 민감 정보는 Firestore에 저장하지 않습니다.
   - 학생 화면 상단에 비식별 닉네임·모둠명 사용 주의 문구를 상시 노출합니다.
-- **비로그인 차단 및 입력값 검증 (`src/types.ts` & `firestore.rules`)**:
-  - 모든 읽기·쓰기 규칙은 이메일 인증이 완료된 로그인(`isVerifiedUser()`)을 요구하여 비로그인 사용자의 DB 남용을 차단합니다.
+- **자동 익명 세션 보호 및 입력값 검증 (`src/types.ts` & `firestore.rules`)**:
+  - 별도 Google 로그인 화면 없이 앱 접속 시 **Firebase 익명 인증(`signInAnonymously`)** 세션을 자동 발급하여 `request.auth != null` 상태를 보장하고, 미인증 외부 요청을 차단합니다.
   - 입력 길이 및 형식 제한:
     - 닉네임: `1 ~ 20자` (빈 값 및 공백만 있는 입력 차단)
     - 코드 진행: `1 ~ 8마디` (비어 있는 코드 진행 저장 차단, 코드명 최대 `16자`)
@@ -79,8 +80,8 @@ metadata.json에 있는 파이어베이스 설정값들을 기반으로 .env 파
     - 허용된 키 외 임의 필드 추가(Shadow Field Injection) 전면 차단
 - **Firestore 보안 규칙 (`firestore.rules`) 요약**:
   - 기본 정책은 전체 거부(`allow read, write: if false;`)입니다.
-  - `chordProgressions`: 학생은 자신의 `ownerId == request.auth.uid` 문서만 조회·생성·수정·삭제할 수 있으며, `isPresented`(발표 체크)는 교사 관리자(`isAdmin()`)만 변경할 수 있습니다.
-  - `classrooms/music_main`: 인증된 참여자가 읽을 수 있지만, 수정은 교사 관리자(`isAdmin()`)에게만 허용됩니다.
+  - `chordProgressions`: 익명 세션 학생은 자신의 `ownerId == request.auth.uid` 문서만 생성·수정·삭제할 수 있고, 교사 보드(`classroomId == 'music_main'`)에서 실시간 조회가 가능합니다. `isPresented`(발표 체크)는 교사 관리자(`isAdmin()`)만 변경할 수 있습니다.
+  - `classrooms/music_main`: 익명 세션 참여자가 읽을 수 있지만, 수업 공지/추천 조성 수정은 선택적 Google 교사 관리자(`isAdmin()`)에게만 허용됩니다.
   - `classrooms/music_main/private/settings`: 교사 비밀번호 설정 문서로, 교사 관리자(`isAdmin()`)만 읽고 쓸 수 있습니다.
   - `connectionChecks`: 연결 점검용 임시 문서는 생성한 본인만 읽고 삭제할 수 있습니다.
 
@@ -102,4 +103,4 @@ metadata.json에 있는 파이어베이스 설정값들을 기반으로 .env 파
    VITE_FIREBASE_APP_ID
    VITE_FIREBASE_DATABASE_ID
    ```
-4. 배포 완료 후 **Firebase Console > Authentication > Settings > Authorized domains**에 Vercel 배포 도메인(`*.vercel.app`)을 추가해 Google 로그인을 허용합니다.
+4. 배포 완료 후 **Firebase Console > Authentication > Sign-in method**에서 **익명(Anonymous)** 제공업체를 켜고, 교사 관리자 Google 인증을 사용할 경우 **Settings > Authorized domains**에 Vercel 배포 도메인(`*.vercel.app`)을 추가해 주세요.

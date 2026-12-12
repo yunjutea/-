@@ -5,7 +5,6 @@ import {
   Eraser,
   Hand,
   Lock,
-  LogIn,
   Music2,
   Plus,
   RefreshCw,
@@ -40,7 +39,7 @@ interface StudentViewProps {
   classroom: MusicClassroomData;
   user: User | null;
   authReady: boolean;
-  onSignIn: () => void;
+  anonSetupNeeded: boolean;
 }
 
 const EMPTY_SLOT: ChordSlot = { chord: '', degree: '', notes: '' };
@@ -55,7 +54,7 @@ function createInitialMeasures(count = DEFAULT_MEASURES_COUNT): (ChordSlot | nul
  * 2) 조성 선택 + 마디별 코드 입력 (다이아토닉 코드 버튼 & 직접 입력 + 디그리/구성음 힌트)
  * 3) 내 코드 진행 분위기/의도 한 줄 메모(최대 80자) + 실시간 저장
  */
-export function StudentView({ classroom, user, authReady, onSignIn }: StudentViewProps) {
+export function StudentView({ classroom, user, authReady, anonSetupNeeded }: StudentViewProps) {
   const [nickname, setNickname] = useState('');
   const [selectedKey, setSelectedKey] = useState(classroom.recommendedKey || 'C Major');
   const [measures, setMeasures] = useState<(ChordSlot | null)[]>(() => createInitialMeasures(4));
@@ -213,7 +212,11 @@ export function StudentView({ classroom, user, authReady, onSignIn }: StudentVie
   const handleSaveProgression = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) {
-      setErrorMsg('먼저 상단의 "수업 참여(로그인)" 버튼으로 로그인해 주세요.');
+      setErrorMsg(
+        anonSetupNeeded
+          ? '상단 안내에 따라 Firebase 익명 로그인을 활성화한 뒤 다시 저장해 주세요.'
+          : '수업 세션을 연결하는 중입니다. 잠시 후 다시 저장 버튼을 눌러 주세요.'
+      );
       return;
     }
 
@@ -263,6 +266,7 @@ export function StudentView({ classroom, user, authReady, onSignIn }: StudentVie
         });
       } else {
         await setDoc(docRef, {
+          classroomId: 'music_main',
           ownerId: user.uid,
           nickname: trimmedNickname,
           selectedKey,
@@ -321,33 +325,8 @@ export function StudentView({ classroom, user, authReady, onSignIn }: StudentVie
         </section>
       )}
 
-      {/* 미로그인 상태 안내 */}
-      {authReady && !user && (
-        <section className="bg-white border border-slate-200 rounded-xl p-6 sm:p-8 text-center space-y-4">
-          <div className="w-11 h-11 rounded-full bg-blue-50 text-blue-700 flex items-center justify-center mx-auto">
-            <LogIn className="w-5 h-5" />
-          </div>
-          <div className="space-y-1.5 max-w-md mx-auto">
-            <h2 className="text-lg font-bold text-slate-900">
-              내 코드 진행을 공유하려면 로그인하세요
-            </h2>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              본인 작성 기록만 안전하게 수정하고 다른 모둠의 코드를 보호하기 위해 Google 로그인 세션을 사용합니다. 개인정보(이메일·실명)는 저장되지 않습니다.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onSignIn}
-            className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
-          >
-            <LogIn className="w-4 h-4" />
-            Google 계정으로 수업 참여하기
-          </button>
-        </section>
-      )}
-
-      {user && (
-        <form onSubmit={handleSaveProgression} className="space-y-6">
+      {/* 학생 코드 진행 입력 메인 폼 (Google 로그인 없이 바로 표시) */}
+      <form onSubmit={handleSaveProgression} className="space-y-6">
           {/* 1. 비식별 닉네임 / 모둠명 */}
           <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -692,16 +671,19 @@ export function StudentView({ classroom, user, authReady, onSignIn }: StudentVie
 
               <button
                 type="submit"
-                disabled={saving || loadingRecord}
+                disabled={saving || loadingRecord || (!user && !anonSetupNeeded)}
                 className="inline-flex items-center justify-center gap-2 px-6 py-3 text-sm sm:text-base font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
               >
                 <Save className="w-4 h-4" />
-                {saving ? '저장 중...' : '내 코드 진행 저장'}
+                {saving
+                  ? '저장 중...'
+                  : !user && !anonSetupNeeded
+                    ? '세션 연결 중...'
+                    : '내 코드 진행 저장'}
               </button>
             </div>
           </section>
         </form>
-      )}
     </div>
   );
 }
